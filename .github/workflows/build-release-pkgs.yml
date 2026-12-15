@@ -107,3 +107,56 @@ jobs:
           find ./packages -type f -name "*.rpm" -o -name "*.deb" | xargs -I{} gh release upload ${{ github.ref_name }} {}
         env:
           GITHUB_TOKEN: ${{ github.token }}
+
+  # Scans the packages for secrets (Cycode), then publishes them to Cloudsmith.
+  # Runs only after the GitHub release exists. Uses the packages of the build
+  # jobs, not a rebuild. Needs the release package-publish-v1.0.0 in
+  # tenstorrent/.github, the Cloudsmith service account and OIDC provider for
+  # this repository, and the organization variable CYCODE_CLIENT_ID.
+  publish_cloudsmith:
+    needs: [get-version, create_release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # Cloudsmith and Cycode sign-in with OIDC
+    steps:
+      - name: Choose the Cloudsmith repository
+        id: target
+        env:
+          VERSION: ${{ needs.get-version.outputs.version }}
+        run: |
+          # X.Y.Z (final) goes to main. X.Y.Z-suffix (for example 1.5.0-rc1) goes to testing.
+          if [[ "${VERSION}" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            repository=main
+          elif [[ "${VERSION}" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]+$ ]]; then
+            repository=testing
+          else
+            echo "::error::Version '${VERSION}' is not X.Y.Z or X.Y.Z-suffix."
+            exit 1
+          fi
+          echo "repository=${repository}" >> "${GITHUB_OUTPUT}"
+          echo "Cloudsmith repository: ${repository}"
+
+      - name: Download RPM artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: rpm-package
+          path: ./packages/rpm
+
+      - name: Download DEB artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: deb-package
+          path: ./packages/deb
+
+      - name: Scan and publish to Cloudsmith
+        uses: tenstorrent/.github/actions/package-publish@package-publish-v1.0.0
+        with:
+          files: |
+            packages/deb/*.deb
+            packages/rpm/*.rpm
+          repository: ${{ steps.target.outputs.repository }}
+          deb-distributions: any-distro/any-version
+          rpm-distributions: any-distro/any-version
+          service-account: gha-tt-system-tools # to confirm
+          cycode-client-id: ${{ vars.CYCODE_CLIENT_ID }}
