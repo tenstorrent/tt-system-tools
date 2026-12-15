@@ -115,7 +115,7 @@ jobs:
   # this repository, and the organization variable CYCODE_CLIENT_ID.
   publish_cloudsmith:
     needs: [get-version, create_release]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       id-token: write # Cloudsmith and Cycode sign-in with OIDC
@@ -158,5 +158,5 @@ jobs:
           repository: ${{ steps.target.outputs.repository }}
           deb-distributions: any-distro/any-version
           rpm-distributions: any-distro/any-version
-          service-account: gha-tt-system-tools # to confirm
+          service-account: tt-github-action
           cycode-client-id: ${{ vars.CYCODE_CLIENT_ID }}
